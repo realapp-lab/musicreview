@@ -122,34 +122,70 @@ function inst(){
   msg("Para instalar, abra o link direto no navegador. No Android (Chrome): menu ⋮ e «Instalar app». No iPhone (Safari): Compartilhar e «Adicionar à Tela de Início». No computador: ícone de instalar na barra de endereço.");
 }
 function cl(s){return String(s).replace(/[“”]/g,'"').replace(/[’]/g,"'").replace(/[–—]/g,'-')}
-async function pdf(){
-  var list=[];
-  for(var f in D){var n=Math.ceil(D[f].length/PER);for(var p=0;p<n;p++){if(done[f+':'+p])list.push([+f,p])}}
-  if(!list.length){msg("Corrija pelo menos uma página para gerar o PDF.");return}
-  if(!window.jspdf){msg("Gerador de PDF indisponível. Verifique a conexão e recarregue.");return}
+function closePdfOptions(){
+  var box=document.getElementById('pdf-options');
+  if(box)box.remove();
+}
+function openPdfOptions(){
+  closePdfOptions();
+  var box=document.createElement('div');
+  box.id='pdf-options';
+  box.setAttribute('role','presentation');
+  box.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.62);display:grid;place-items:center;padding:18px';
+  box.innerHTML='<div role="dialog" aria-modal="true" aria-labelledby="pdf-options-title" style="width:min(100%,460px);background:var(--card);color:var(--tx);border:2px solid var(--bd);border-radius:20px;padding:22px;box-shadow:var(--sh)"><h2 id="pdf-options-title" style="margin:0 0 8px;font-size:1.2rem">Como deseja o PDF?</h2><p style="color:var(--mut);margin:0 0 16px">Escolha uma versão para baixar ou imprimir.</p><button class="btn" style="display:block;width:100%;margin:8px 0" onclick="pdf(\'corrected\')">📄 Com correções</button><div style="color:var(--mut);font-size:.82rem;margin:-3px 0 12px">Inclui as páginas já corrigidas, com respostas e acertos.</div><button class="btn sec" style="display:block;width:100%;margin:8px 0" onclick="pdf(\'blank\')">📝 Em branco para imprimir</button><div style="color:var(--mut);font-size:.82rem;margin:-3px 0 14px">Inclui todas as questões da fase atual, sem respostas marcadas.</div><button class="btn sec" style="display:block;width:100%" onclick="closePdfOptions()">Cancelar</button></div>';
+  box.addEventListener('click',function(e){if(e.target===box)closePdfOptions()});
+  document.body.appendChild(box);
+}
+function pdfCourseName(){
+  return M==='msa'?'MSA':(M==='org'?'Orgao - Volume 1':(M==='v2'?'Orgao - Volume 2':(M==='v3'?'Orgao - Volume 3':(M==='v4'?'Orgao - Volume 4':'Revisao Musical'))));
+}
+async function pdf(mode){
+  if(!mode){openPdfOptions();return}
+  var blank=mode==='blank',list=[];
+  if(blank){
+    var current=String(ph),questions=D[current]||D[Object.keys(D)[0]];
+    if(!questions||!questions.length){msg('Nenhuma atividade disponível para gerar o PDF.');return}
+    var pageCount=Math.ceil(questions.length/PER);
+    for(var cp=0;cp<pageCount;cp++)list.push([+current,cp]);
+  }else{
+    for(var f in D){var n=Math.ceil(D[f].length/PER);for(var p=0;p<n;p++){if(done[f+':'+p])list.push([+f,p])}}
+    if(!list.length){msg('Corrija pelo menos uma página para gerar a versão com correções.');return}
+  }
+  if(!window.jspdf){msg('Gerador de PDF indisponível. Verifique a conexão e recarregue.');return}
   try{
     var u=await claude.use('downloads');
-    if(!u){msg("Download indisponível aqui. Abra o link direto no navegador.");return}
+    if(!u){msg('Download indisponível aqui. Abra o link direto no navegador.');return}
     var d=new jspdf.jsPDF({unit:'mm',format:'a4'}),y=16;
     var t=function(s,b,z){z=z||10;d.setFont('helvetica',b?'bold':'normal');d.setFontSize(z);var L=d.splitTextToSize(cl(s),180);for(var k=0;k<L.length;k++){if(y>284){d.addPage();y=16}d.text(L[k],15,y);y+=z*0.45+0.8}};
-    t('Music Review - '+(M=='msa'?'MSA':(M=='org'?'Orgao Vol. 1':(M=='v2'?'Orgao Vol. 2':(M=='v3'?'Orgao Vol. 3':'Orgao Vol. 4'))))+' - Atividades feitas',1,16);y+=2;
-    t('Gerado em '+new Date().toLocaleDateString('pt-BR'));y+=3;
+    t('Music Review - '+pdfCourseName()+' - Atividades '+(blank?'em branco':'corrigidas'),1,16);y+=2;
+    if(blank){t('Versao para imprimir e responder.');t('Nome: ____________________________________    Data: ____/____/________');y+=3}
+    else{t('Gerado em '+new Date().toLocaleDateString('pt-BR'));y+=3}
     var TA=0,TO=0;
     list.forEach(function(x){
       var qs=D[x[0]],s=x[1]*PER,e=Math.min(s+PER,qs.length),ok=0,b='';
-      for(var i=s;i<e;i++){var q=qs[i],a=ans[key(x[0],i)];if(a===q[2])ok++;
+      for(var i=s;i<e;i++){
+        var q=qs[i],a=ans[key(x[0],i)];
+        if(!blank&&a===q[2])ok++;
         b+=(q[3]||i+1)+'. '+q[0]+'\n';
-        q[1].forEach(function(o,j){b+='   '+String.fromCharCode(97+j)+') '+o+(j===q[2]?'   << CORRETA':'')+(j===a&&j!==q[2]?'   << sua resposta':'')+'\n'});
-        if(a===undefined)b+='   (sem resposta)\n';
-        b+='\n'}
-      TA+=ok;TO+=e-s;
-      y+=2;t('Fase '+x[0]+' - Página '+(x[1]+1)+' - Acertos: '+ok+' de '+(e-s),1,12);y+=1;
+        q[1].forEach(function(o,j){
+          b+='   '+(blank?'[ ] ':'')+String.fromCharCode(97+j)+') '+o;
+          if(!blank&&j===q[2])b+='   [RESPOSTA CORRETA]';
+          if(!blank&&j===a&&j!==q[2])b+='   [SUA RESPOSTA]';
+          b+='\n';
+        });
+        if(!blank&&a===undefined)b+='   (sem resposta)\n';
+        b+='\n';
+      }
+      if(!blank)TA+=ok;
+      TO+=e-s;
+      y+=2;
+      t('Fase '+x[0]+' - Pagina '+(x[1]+1)+(blank?'':' - Acertos: '+ok+' de '+(e-s)),1,12);y+=1;
       b.split('\n').forEach(function(l){if(l)t(l,/^\d+\. /.test(l));else y+=2});
     });
-    y+=2;t('Total: '+TA+' acertos em '+TO+' questões corrigidas.',1,12);
-    await u.save({filename:'music-review-atividades.pdf',data:d.output('arraybuffer')});
-    msg('PDF gerado.');
-  }catch(e){msg(e&&e.code==='declined'?'':"Não foi possível baixar o PDF neste modo.")}
+    if(!blank){y+=2;t('Total: '+TA+' acertos em '+TO+' questoes corrigidas.',1,12)}
+    await u.save({filename:blank?'music-review-atividades-em-branco.pdf':'music-review-atividades-corrigidas.pdf',data:d.output('arraybuffer')});
+    msg(blank?'PDF em branco gerado para imprimir.':'PDF com correcoes gerado.');
+  }catch(e){msg(e&&e.code==='declined'?'':'Nao foi possivel baixar o PDF neste modo.')}
 }
 function imgs(n){var a=IM[n];if(!a)return '';return '<div class="im">'+a.map(function(u){return '<img alt="figura" src="'+u+'">'}).join('')+'</div>'}
 function home(){
