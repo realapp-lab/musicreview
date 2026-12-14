@@ -132,8 +132,12 @@ function openPdfOptions(){
   box.id='pdf-options';
   box.setAttribute('role','presentation');
   box.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.62);display:grid;place-items:center;padding:18px';
-  box.innerHTML='<div role="dialog" aria-modal="true" aria-labelledby="pdf-options-title" style="width:min(100%,460px);background:var(--card);color:var(--tx);border:2px solid var(--bd);border-radius:20px;padding:22px;box-shadow:var(--sh)"><h2 id="pdf-options-title" style="margin:0 0 8px;font-size:1.2rem">Como deseja o PDF?</h2><p style="color:var(--mut);margin:0 0 16px">Escolha uma versão para baixar ou imprimir.</p><button class="btn" style="display:block;width:100%;margin:8px 0" onclick="pdf(\'corrected\')">📄 Com correções</button><div style="color:var(--mut);font-size:.82rem;margin:-3px 0 12px">Inclui as páginas já corrigidas, com respostas e acertos.</div><button class="btn sec" style="display:block;width:100%;margin:8px 0" onclick="pdf(\'blank\')">📝 Em branco para imprimir</button><div style="color:var(--mut);font-size:.82rem;margin:-3px 0 14px">Inclui todas as questões da fase atual, sem respostas marcadas.</div><button class="btn sec" style="display:block;width:100%" onclick="closePdfOptions()">Cancelar</button></div>';
-  box.addEventListener('click',function(e){if(e.target===box)closePdfOptions()});
+  box.innerHTML='<div role="dialog" aria-modal="true" aria-labelledby="pdf-options-title" style="width:min(100%,460px);background:var(--card);color:var(--tx);border:2px solid var(--bd);border-radius:20px;padding:22px;box-shadow:var(--sh)"><h2 id="pdf-options-title" style="margin:0 0 8px;font-size:1.2rem">Como deseja o PDF?</h2><p style="color:var(--mut);margin:0 0 16px">Escolha uma versão para baixar ou imprimir.</p><button class="btn" data-pdf-mode="corrected" style="display:block;width:100%;margin:8px 0">📄 Com correções</button><div style="color:var(--mut);font-size:.82rem;margin:-3px 0 12px">Inclui as páginas já corrigidas, com respostas e acertos.</div><button class="btn sec" data-pdf-mode="blank" style="display:block;width:100%;margin:8px 0">📝 Em branco para imprimir</button><div style="color:var(--mut);font-size:.82rem;margin:-3px 0 14px">Inclui todas as questões da fase atual, sem respostas marcadas.</div><button class="btn sec" data-pdf-cancel style="display:block;width:100%">Cancelar</button></div>';
+  box.addEventListener('click',function(e){
+    var target=e.target&&e.target.closest?e.target.closest('[data-pdf-mode]'):null;
+    if(target){pdf(target.getAttribute('data-pdf-mode'));return}
+    if(e.target===box||(e.target&&e.target.closest&&e.target.closest('[data-pdf-cancel]')))closePdfOptions();
+  });
   document.body.appendChild(box);
 }
 function pdfCourseName(){
@@ -141,6 +145,7 @@ function pdfCourseName(){
 }
 async function pdf(mode){
   if(!mode){openPdfOptions();return}
+  closePdfOptions();
   var blank=mode==='blank',list=[];
   if(blank){
     var current=String(ph),questions=D[current]||D[Object.keys(D)[0]];
@@ -153,8 +158,6 @@ async function pdf(mode){
   }
   if(!window.jspdf){msg('Gerador de PDF indisponível. Verifique a conexão e recarregue.');return}
   try{
-    var u=await claude.use('downloads');
-    if(!u){msg('Download indisponível aqui. Abra o link direto no navegador.');return}
     var d=new jspdf.jsPDF({unit:'mm',format:'a4'}),y=16;
     var t=function(s,b,z){z=z||10;d.setFont('helvetica',b?'bold':'normal');d.setFontSize(z);var L=d.splitTextToSize(cl(s),180);for(var k=0;k<L.length;k++){if(y>284){d.addPage();y=16}d.text(L[k],15,y);y+=z*0.45+0.8}};
     t('Music Review - '+pdfCourseName()+' - Atividades '+(blank?'em branco':'corrigidas'),1,16);y+=2;
@@ -183,7 +186,7 @@ async function pdf(mode){
       b.split('\n').forEach(function(l){if(l)t(l,/^\d+\. /.test(l));else y+=2});
     });
     if(!blank){y+=2;t('Total: '+TA+' acertos em '+TO+' questoes corrigidas.',1,12)}
-    await u.save({filename:blank?'music-review-atividades-em-branco.pdf':'music-review-atividades-corrigidas.pdf',data:d.output('arraybuffer')});
+    d.save(blank?'music-review-atividades-em-branco.pdf':'music-review-atividades-corrigidas.pdf');
     msg(blank?'PDF em branco gerado para imprimir.':'PDF com correcoes gerado.');
   }catch(e){msg(e&&e.code==='declined'?'':'Nao foi possivel baixar o PDF neste modo.')}
 }
